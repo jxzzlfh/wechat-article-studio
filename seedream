@@ -1,0 +1,28 @@
+请求示例
+curl https://ark.cn-beijing.volces.com/api/v3/images/generations \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ARK_API_KEY" \
+  -d '{
+    "model": "doubao-seedream-5-0-260128",
+    "prompt": "充满活力的特写编辑肖像，模特眼神犀利，头戴雕塑感帽子，色彩拼接丰富，眼部焦点锐利，景深较浅，具有Vogue杂志封面的美学风格，采用中画幅拍摄，工作室灯光效果强烈。",
+    "size": "2K",
+    "output_format":"png",
+    "watermark": false
+}'
+
+回应示例
+{
+    "model": "doubao-seedream-5-0-260128",
+    "created": 1757321139,
+    "data": [
+        {
+            "url": "https://...",
+            "size": "3104x1312"
+        }
+    ],
+    "usage": {
+        "generated_images": 1,
+        "output_tokens": xxx,
+        "total_tokens": xxx
+    }
+}

@@ -1,0 +1,149 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type { StudioDatabase } from "../db/database.js";
+import { AppError } from "../lib/errors.js";
+import type { JobEventPayload, PipelineStep } from "../types.js";
+
+export type JobRunner = (context: {
+  jobId: string;
+  projectId: string;
+  emit: (event: Omit<JobEventPayload, "job_id" | "project_id" | "timestamp">) => void;
+}) => Promise<void>;
+
+interface QueuedJob {
+  id: string;
+  projectId: string;
+  kind: string;
+  runner: JobRunner;
+}
+
+export class JobQueue {
+  private readonly queue: QueuedJob[] = [];
+  private active = false;
+  readonly events = new EventEmitter();
+
+  constructor(private readonly db: StudioDatabase) {
+    this.db.raw
+      .prepare(
+        "UPDATE jobs SET status='failed_recoverable', finished_at=?, error='服务重启中断，可从最近成功步骤重试' WHERE status IN ('queued','running')"
+      )
+      .run(new Date().toISOString());
+  }
+
+  enqueue(projectId: string, kind: string, runner: JobRunner): string {
+    const id = randomUUID();
+    const timestamp = new Date().toISOString();
+    this.db.raw
+      .prepare(
+        "INSERT INTO jobs(id,project_id,kind,status,progress,created_at) VALUES(?,?,?,?,?,?)"
+      )
+      .run(id, projectId, kind, "queued", 0, timestamp);
+    this.queue.push({ id, projectId, kind, runner });
+    void this.drain();
+    return id;
+  }
+
+  private async drain(): Promise<void> {
+    if (this.active) return;
+    this.active = true;
+    try {
+      while (this.queue.length) {
+        const job = this.queue.shift();
+        if (!job) break;
+        const started = new Date().toISOString();
+        this.db.raw
+          .prepare("UPDATE jobs SET status='running', started_at=?, heartbeat_at=? WHERE id=?")
+          .run(started, started, job.id);
+        this.emit(job.id, job.projectId, {
+          step: "materials",
+          type: "job.started",
+          progress: 0,
+          message: `${job.kind} 已开始`
+        });
+        try {
+          await job.runner({
+            jobId: job.id,
+            projectId: job.projectId,
+            emit: (event) => this.emit(job.id, job.projectId, event)
+          });
+          const finished = new Date().toISOString();
+          this.db.raw
+            .prepare(
+              "UPDATE jobs SET status='succeeded', progress=100, heartbeat_at=?, finished_at=? WHERE id=?"
+            )
+            .run(finished, finished, job.id);
+          this.emit(job.id, job.projectId, {
+            step: this.kindStep(job.kind),
+            type: "job.succeeded",
+            progress: 100,
+            message: "任务完成"
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "未知错误";
+          const finished = new Date().toISOString();
+          this.db.raw
+            .prepare(
+              "UPDATE jobs SET status='failed', heartbeat_at=?, finished_at=?, error=? WHERE id=?"
+            )
+            .run(finished, finished, message, job.id);
+          this.emit(job.id, job.projectId, {
+            step: this.kindStep(job.kind),
+            type: "job.failed",
+            progress: 100,
+            message: "任务失败",
+            payload: { error: message }
+          });
+        }
+      }
+    } finally {
+      this.active = false;
+    }
+  }
+
+  private kindStep(kind: string): PipelineStep {
+    if (kind.includes("write")) return "writing";
+    if (kind.includes("cover") || kind.includes("illustration")) return "images";
+    if (kind.includes("format")) return "formatting";
+    if (kind.includes("publish")) return "publishing";
+    return "materials";
+  }
+
+  emit(
+    jobId: string,
+    projectId: string,
+    event: Omit<JobEventPayload, "job_id" | "project_id" | "timestamp">
+  ): void {
+    const row = this.db.raw
+      .prepare("SELECT COALESCE(MAX(seq),0)+1 AS seq FROM job_events WHERE job_id=?")
+      .get(jobId) as { seq: number };
+    const timestamp = new Date().toISOString();
+    const payload: JobEventPayload = { ...event, job_id: jobId, project_id: projectId, timestamp };
+    const result = this.db.raw
+      .prepare(
+        "INSERT INTO job_events(job_id,seq,event_type,payload_json,created_at) VALUES(?,?,?,?,?)"
+      )
+      .run(jobId, row.seq, event.type, JSON.stringify(payload), timestamp);
+    payload.id = Number(result.lastInsertRowid);
+    this.db.raw
+      .prepare("UPDATE jobs SET progress=?, heartbeat_at=? WHERE id=?")
+      .run(event.progress, timestamp, jobId);
+    this.events.emit(jobId, payload);
+  }
+
+  get(jobId: string): Record<string, unknown> {
+    const job = this.db.raw.prepare("SELECT * FROM jobs WHERE id=?").get(jobId) as
+      Record<string, unknown> | undefined;
+    if (!job) throw new AppError({ code: "JOB_NOT_FOUND", message: "任务不存在", statusCode: 404 });
+    return job;
+  }
+
+  eventHistory(jobId: string, afterId = 0): JobEventPayload[] {
+    const rows = this.db.raw
+      .prepare("SELECT id,payload_json FROM job_events WHERE job_id=? AND id>? ORDER BY id")
+      .all(jobId, afterId) as Array<{ id: number; payload_json: string }>;
+    return rows.map((row) => ({
+      ...(JSON.parse(row.payload_json) as JobEventPayload),
+      id: row.id
+    }));
+  }
+}

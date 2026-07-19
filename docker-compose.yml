@@ -1,0 +1,46 @@
+services:
+  app:
+    build: .
+    image: wechat-article-pipeline-studio:0.1.0
+    container_name: wechat-article-studio
+    restart: unless-stopped
+    ports:
+      - "${PORT:-6688}:6688"
+    environment:
+      NODE_ENV: production
+      PORT: 6688
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      JWT_SECRET: "${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}"
+      SETTINGS_ENCRYPTION_KEY: "${SETTINGS_ENCRYPTION_KEY:?请在 .env 中设置 SETTINGS_ENCRYPTION_KEY}"
+      WECHAT_API_BASE_URL: "https://wechat.lifenghua.cn"
+      TRUST_PROXY: "true"
+      PIPELINE_MOCK_MODE: "${PIPELINE_MOCK_MODE:-false}"
+    volumes:
+      - "${DATA_PATH:-./data}:/app/data"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:6688/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # 仅放开自愈式 entrypoint 所需的最小能力：chown 数据目录 + gosu 降权到 node。
+    # 其余能力仍全部丢弃。
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    deploy:
+      resources:
+        limits:
+          memory: 2G
