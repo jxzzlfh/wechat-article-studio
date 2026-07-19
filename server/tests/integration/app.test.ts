@@ -188,6 +188,61 @@ describe("authenticated M1 API", () => {
     expect(events.count).toBeGreaterThan(15);
   }, 60_000);
 
+  it("exposes generated titles even before the article body exists", async () => {
+    // 回归：titlesRunner 只写 titles.json、不写 article.final.md。
+    // getArticle 必须把两者分开读，否则读不到正文会连带把已生成的标题吞成 null，
+    // 前端表现为「生成 3 个标题后标题不出现」。
+    const built = await freshApp();
+    const session = await setupSession(built);
+    const projectResponse = await built.app.inject({
+      method: "POST",
+      url: "/api/projects",
+      headers: mutateHeaders(session),
+      payload: { title: "仅生成标题", mode: "step" }
+    });
+    const projectId = projectResponse.json().id as string;
+    await built.app.inject({
+      method: "POST",
+      url: `/api/projects/${projectId}/materials`,
+      headers: mutateHeaders(session),
+      payload: { text: "用于生成标题的素材文本，需要先分析再生成标题。" }
+    });
+    const analyze = await built.app.inject({
+      method: "POST",
+      url: `/api/projects/${projectId}/materials/analyze`,
+      headers: mutateHeaders(session),
+      payload: {}
+    });
+    expect(analyze.statusCode).toBe(202);
+    await waitJob(built, analyze.json().job_id as string);
+    const titlesRun = await built.app.inject({
+      method: "POST",
+      url: `/api/projects/${projectId}/write/titles`,
+      headers: mutateHeaders(session),
+      payload: { instruction: "" }
+    });
+    expect(titlesRun.statusCode).toBe(202);
+    await waitJob(built, titlesRun.json().job_id as string);
+
+    const root = path.join(built.config.dataDir, "projects", projectId);
+    expect(() => requireFs().accessSync(path.join(root, "writing", "titles.json"))).not.toThrow();
+    expect(() => requireFs().accessSync(path.join(root, "writing", "article.final.md"))).toThrow();
+
+    const project = await built.app.inject({
+      method: "GET",
+      url: `/api/projects/${projectId}`,
+      headers: { cookie: session.cookie }
+    });
+    expect(project.statusCode).toBe(200);
+    const article = project.json().article as {
+      markdown: string;
+      titles: { titles: unknown[] } | null;
+    };
+    expect(article.markdown).toBe("");
+    expect(article.titles).not.toBeNull();
+    expect(article.titles!.titles).toHaveLength(3);
+  });
+
   it("renders every M1 theme and keeps structured callouts safe", async () => {
     const built = await freshApp();
     const session = await setupSession(built);

@@ -240,15 +240,24 @@ export class WriterService {
 
   async getArticle(projectId: string): Promise<Record<string, unknown>> {
     const root = await ensureProjectLayout(this.config.dataDir, projectId);
+    // 标题与正文是两个独立产物：刚生成标题时 article.final.md 尚未落盘
+    // （正文由 articleRunner 写入）。必须分开读取，否则读不到正文会连带把
+    // 已生成的 titles.json 一起吞成 null，导致前端「3 个标题不出现」。
+    let markdown = "";
+    let titles: unknown = null;
     try {
-      const markdown = await readUtf8(safeResolve(root, "writing/article.final.md"));
-      const titles = JSON.parse(
+      markdown = await readUtf8(safeResolve(root, "writing/article.final.md"));
+    } catch {
+      /* 正文尚未生成，保持空字符串 */
+    }
+    try {
+      titles = JSON.parse(
         await readUtf8(safeResolve(root, "writing/titles.json"))
       ) as unknown;
-      return { markdown, titles };
     } catch {
-      return { markdown: "", titles: null };
+      /* 标题尚未生成，保持 null */
     }
+    return { markdown, titles };
   }
 
   private async confirmedMaterial(root: string): Promise<string> {
