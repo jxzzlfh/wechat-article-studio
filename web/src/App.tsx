@@ -9,7 +9,7 @@ import {
   useNavigate,
   useParams
 } from "react-router-dom";
-import { api, assetUrl, patch, post, put } from "./api/client";
+import { api, assetUrl, del, patch, post, put } from "./api/client";
 import { JobPanel } from "./components/JobPanel";
 import { StepRail } from "./components/StepRail";
 import type { JobEvent, Project, Session } from "./types";
@@ -144,10 +144,19 @@ function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   );
 }
 
+type ProjectDialog =
+  | { kind: "none" }
+  | { kind: "create" }
+  | { kind: "rename"; project: Project }
+  | { kind: "delete"; project: Project };
+
 function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [title, setTitle] = useState("");
   const [error, setError] = useState("");
+  const [dialog, setDialog] = useState<ProjectDialog>({ kind: "none" });
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState("");
   const navigate = useNavigate();
   const load = useCallback(
     () =>
@@ -159,19 +168,89 @@ function ProjectsPage() {
   useEffect(() => {
     void load();
   }, [load]);
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    setError("");
+
+  const openCreate = () => {
+    setDraft("");
+    setDialogError("");
+    setDialog({ kind: "create" });
+  };
+  const openRename = (project: Project) => {
+    setDraft(project.title);
+    setDialogError("");
+    setDialog({ kind: "rename", project });
+  };
+  const openDelete = (project: Project) => {
+    setDialogError("");
+    setDialog({ kind: "delete", project });
+  };
+  const closeDialog = () => {
+    if (busy) return;
+    setDialog({ kind: "none" });
+    setDialogError("");
+  };
+
+  const submitCreate = async () => {
+    const title = draft.trim();
+    if (!title) {
+      setDialogError("请先输入项目名称");
+      return;
+    }
+    setBusy(true);
+    setDialogError("");
     try {
-      const project = await post<Project>("/api/projects", {
-        title: title || "新的公众号文章",
-        mode: "step"
-      });
+      const project = await post<Project>("/api/projects", { title, mode: "step" });
+      setDialog({ kind: "none" });
       void navigate(`/projects/${project.id}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "新建失败");
+      setDialogError(cause instanceof Error ? cause.message : "新建失败");
+    } finally {
+      setBusy(false);
     }
   };
+
+  const submitRename = async () => {
+    if (dialog.kind !== "rename") return;
+    const title = draft.trim();
+    if (!title) {
+      setDialogError("项目名称不能为空");
+      return;
+    }
+    setBusy(true);
+    setDialogError("");
+    try {
+      const updated = await patch<Project>(`/api/projects/${dialog.project.id}`, { title });
+      setProjects((current) =>
+        current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
+      );
+      setDialog({ kind: "none" });
+    } catch (cause) {
+      setDialogError(cause instanceof Error ? cause.message : "重命名失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitDelete = async () => {
+    if (dialog.kind !== "delete") return;
+    const targetId = dialog.project.id;
+    setBusy(true);
+    setDialogError("");
+    try {
+      await del(`/api/projects/${targetId}`, { confirm: "DELETE" });
+      setProjects((current) => current.filter((item) => item.id !== targetId));
+      setDialog({ kind: "none" });
+    } catch (cause) {
+      setDialogError(cause instanceof Error ? cause.message : "删除失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const enterSubmit = () => {
+    if (dialog.kind === "create") void submitCreate();
+    else if (dialog.kind === "rename") void submitRename();
+  };
+
   return (
     <main className="page projects-page">
       <section className="page-hero">
@@ -180,15 +259,9 @@ function ProjectsPage() {
           <h1>今天想写点什么？</h1>
           <p>每个项目都会保存素材、文章版本、图片 Prompt、排版和推送记录。</p>
         </div>
-        <form className="new-project" onSubmit={create}>
-          <input
-            aria-label="项目名称"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="给新项目起个名字"
-          />
-          <button className="primary">新建项目</button>
-        </form>
+        <button className="primary" onClick={openCreate}>
+          ＋ 新建项目
+        </button>
       </section>
       {error && <div className="error-box">{error}</div>}
       <section className="section-head">
@@ -199,10 +272,41 @@ function ProjectsPage() {
       </section>
       <section className="project-grid">
         {projects.map((project) => (
-          <Link to={`/projects/${project.id}`} className="project-card" key={project.id}>
+          <div
+            className="project-card"
+            key={project.id}
+            role="link"
+            tabIndex={0}
+            onClick={() => void navigate(`/projects/${project.id}`)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void navigate(`/projects/${project.id}`);
+            }}
+          >
             <div className="card-top">
               <StatusPill status={project.overall_status} />
-              <span>{timeAgo(project.updated_at)}</span>
+              <div className="card-actions">
+                <button
+                  type="button"
+                  title="重命名"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openRename(project);
+                  }}
+                >
+                  重命名
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  title="删除"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openDelete(project);
+                  }}
+                >
+                  删除
+                </button>
+              </div>
             </div>
             <div className="cover-placeholder">
               <span>{project.title.slice(0, 2)}</span>
@@ -218,9 +322,10 @@ function ProjectsPage() {
               ))}
             </div>
             <small>
-              当前：{stepName(project.current_step)} · 版本 {project.article_version}
+              当前：{stepName(project.current_step)} · 版本 {project.article_version} ·{" "}
+              {timeAgo(project.updated_at)}
             </small>
-          </Link>
+          </div>
         ))}
         {!projects.length && (
           <div className="empty-card">
@@ -230,7 +335,107 @@ function ProjectsPage() {
           </div>
         )}
       </section>
+
+      {dialog.kind === "create" && (
+        <Modal title="新建项目" onClose={closeDialog}>
+          <label className="field">
+            项目名称
+            <input
+              autoFocus
+              value={draft}
+              maxLength={120}
+              placeholder="给新项目起个名字"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") enterSubmit();
+              }}
+            />
+          </label>
+          {dialogError && <div className="error-box">{dialogError}</div>}
+          <div className="actions">
+            <button className="secondary" onClick={closeDialog} disabled={busy}>
+              取消
+            </button>
+            <button
+              className="primary"
+              onClick={() => void submitCreate()}
+              disabled={busy || !draft.trim()}
+            >
+              {busy ? "创建中…" : "确认创建"}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {dialog.kind === "rename" && (
+        <Modal title="重命名项目" onClose={closeDialog}>
+          <label className="field">
+            项目名称
+            <input
+              autoFocus
+              value={draft}
+              maxLength={120}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") enterSubmit();
+              }}
+            />
+          </label>
+          {dialogError && <div className="error-box">{dialogError}</div>}
+          <div className="actions">
+            <button className="secondary" onClick={closeDialog} disabled={busy}>
+              取消
+            </button>
+            <button
+              className="primary"
+              onClick={() => void submitRename()}
+              disabled={busy || !draft.trim()}
+            >
+              {busy ? "保存中…" : "保存"}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {dialog.kind === "delete" && (
+        <Modal title="删除项目" onClose={closeDialog}>
+          <p>
+            确定删除「<b>{dialog.project.title}</b>」吗？
+          </p>
+          <div className="error-box warning">
+            该项目的所有<b>素材、文章版本、封面与配图、排版结果和推送记录</b>都会被永久删除，无法恢复。
+          </div>
+          {dialogError && <div className="error-box">{dialogError}</div>}
+          <div className="actions">
+            <button className="secondary" onClick={closeDialog} disabled={busy}>
+              取消
+            </button>
+            <button className="primary danger" onClick={() => void submitDelete()} disabled={busy}>
+              {busy ? "删除中…" : "确认删除"}
+            </button>
+          </div>
+        </Modal>
+      )}
     </main>
+  );
+}
+
+function Modal({
+  title,
+  onClose,
+  children
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+        <h3>{title}</h3>
+        {children}
+      </div>
+    </div>
   );
 }
 

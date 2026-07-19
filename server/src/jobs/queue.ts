@@ -43,6 +43,16 @@ export class JobQueue {
     return id;
   }
 
+  // 删除项目前调用：把内存队列里属于该项目的待执行任务摘掉，避免项目已删 runner 还在跑、
+  // 调用 ensureProjectLayout 把目录又建出来。已落库的 jobs 行由 projects 的级联删除清理。
+  // 注意：当前正在执行（已 shift 出队列）的任务无法从这里取消，但单用户手动删除场景下极少并发。
+  cancelForProject(projectId: string): void {
+    const remaining = this.queue.filter((job) => job.projectId !== projectId);
+    if (remaining.length === this.queue.length) return;
+    this.queue.length = 0;
+    this.queue.push(...remaining);
+  }
+
   private async drain(): Promise<void> {
     if (this.active) return;
     this.active = true;

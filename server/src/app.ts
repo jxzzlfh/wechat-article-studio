@@ -239,6 +239,8 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
     const { id } = request.params as { id: string };
     const body = z.object({ confirm: z.literal("DELETE") }).parse(request.body);
     void body;
+    // 先摘掉该项目排队的任务，再删库 + 删目录（级联清理 materials/artifacts/illustrations/jobs 等）。
+    jobs.cancelForProject(id);
     await projects.remove(id);
     return reply.status(204).send();
   });

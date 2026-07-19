@@ -1112,6 +1112,95 @@ header nav {
   font-size: 45px;
 }
 
+/* 项目卡片可点击 + 卡片操作按钮 */
+.project-card {
+  cursor: pointer;
+}
+.card-actions {
+  display: flex;
+  gap: 4px;
+}
+.card-actions button {
+  border: 0;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 7px;
+  transition: 0.2s;
+}
+.card-actions button:hover:not(:disabled) {
+  background: white;
+  color: var(--green);
+}
+.card-actions button.danger:hover:not(:disabled) {
+  color: var(--orange);
+}
+
+/* 弹窗 */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(29, 38, 33, 0.45);
+  backdrop-filter: blur(3px);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  padding: 24px;
+}
+.modal-card {
+  width: min(460px, 100%);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 28px;
+  box-shadow: 0 30px 70px rgba(27, 43, 34, 0.25);
+  animation: modal-in 0.18s ease;
+}
+@keyframes modal-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.modal-card h3 {
+  font: 700 22px "Noto Serif SC";
+  margin: 0 0 18px;
+}
+.modal-card p {
+  color: var(--ink);
+  line-height: 1.7;
+  margin: 0 0 4px;
+}
+.modal-card .error-box {
+  margin: 14px 0 0;
+}
+.modal-card .actions {
+  margin-top: 24px;
+}
+.modal-card .field {
+  margin: 0;
+}
+
+/* 危险（删除）主按钮 */
+.primary.danger {
+  background: var(--orange);
+  box-shadow: 0 7px 15px rgba(217, 111, 69, 0.2);
+}
+.primary.danger:hover:not(:disabled) {
+  background: #c75e36;
+}
+.error-box.warning {
+  background: #fff7f0;
+  color: #8a4226;
+  border-color: #f3d2bb;
+}
+
 @media (max-width: 1000px) {
   .auth-page {
     grid-template-columns: 1fr;
