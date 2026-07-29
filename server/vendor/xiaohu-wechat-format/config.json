@@ -1,0 +1,14 @@
+{
+  "output_dir": "./data/format-output",
+  "vault_root": ".",
+  "settings": {
+    "default_theme": "terracotta",
+    "auto_open_browser": false,
+    "header_author_label": ""
+  },
+  "wechat": {
+    "app_id": "",
+    "app_secret": "",
+    "author": ""
+  }
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="公众号创作工作台">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4c6ef5"/>
+      <stop offset="1" stop-color="#12b886"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- 钢笔笔尖：妙笔 -->
+  <path d="M32 55 C26.5 40 24.5 27 29 16 L35 16 C39.5 27 37.5 40 32 55 Z" fill="#ffffff"/>
+  <path d="M32 51 L32 24" stroke="#4c6ef5" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="32" cy="21" r="3.2" fill="#4c6ef5"/>
+  <!-- 生花：金色花蕾点缀 -->
+  <g transform="translate(46 44)">
+    <circle r="7" fill="#fcc419"/>
+    <circle r="2.6" fill="#fff7e0"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+node_modules
+server/vendor
+.specstory
+PRD.md
+CODEX_EXECUTION_TASKBOOK.md
+开发进度表.md
+data
+backups
